@@ -27,7 +27,7 @@ interface SymStats {
 }
 
 const MAX_SLIPPAGE_BPS = 150;
-const SLOT_WEIGHT_BPS = 2420n;
+const SLOT_WEIGHT_BPS = 2440n;
 const stats = new Map<string, SymStats>();
 let filledTrades = 0;
 
@@ -127,11 +127,10 @@ function shouldExit(state: BarsState, sym: string, held: { qty: bigint; cost: bi
   const age = state.seq - s.entryBar;
   const c = s.closes[s.closes.length - 1]!;
   if (s.mode === 'washout') {
-    if (val * 1000n >= held.cost * 1028n) return true;
-    if (s.peakVal * 1000n >= held.cost * 1012n && val * 1000n <= s.peakVal * 991n) return true;
-    if (s.ema6 !== null && c >= s.ema6 * 1.004 && val > held.cost) return true;
-    if (val * 1000n <= held.cost * 972n) return true;
-    if (age >= 6) return true;
+    if (val * 1000n >= held.cost * 1044n) return true;
+    if (s.peakVal * 1000n >= held.cost * 1022n && val * 1000n <= s.peakVal * 988n) return true;
+    if (val * 1000n <= held.cost * 962n) return true;
+    if (age >= 8) return true;
     return false;
   }
   if (val * 1000n <= held.cost * 968n) return true;
@@ -143,25 +142,21 @@ function shouldExit(state: BarsState, sym: string, held: { qty: bigint; cost: bi
 
 function selectEntries(state: BarsState, fresh: Set<string>, bull: boolean) {
   const cands: { symbol: string; score: number; mode: 'washout' | 'trend'; weightBps: bigint }[] = [];
+  const sol = stats.get('SOL');
+  const solGreen = sol !== undefined && sol.closes.length > 0 && sol.closes[sol.closes.length - 1]! > sol.opens[sol.opens.length - 1]!;
   for (const { symbol } of state.hello.symbols) {
     if (!fresh.has(symbol) || state.positions.has(symbol)) continue;
     const s = stats.get(symbol);
-    if (!s || s.closes.length < 20 || state.seq < s.cooldownUntil) continue;
+    if (!s || s.closes.length < 25 || state.seq < s.cooldownUntil) continue;
     const n = s.closes.length;
     const o = s.opens[n - 1]!;
-    const h = s.highs[n - 1]!;
-    const l = s.lows[n - 1]!;
     const c = s.closes[n - 1]!;
-    const prevLow = s.lows[n - 2]!;
-    const peak16 = Math.max(...s.highs.slice(n - 16));
-    const dd16 = peak16 > 0 ? (c - peak16) / peak16 : 0;
-    const z = z20(s);
+    const peak25 = Math.max(...s.highs.slice(n - 25));
+    const dd25 = peak25 > 0 ? (c - peak25) / peak25 : 0;
     const rsi = getRsi(s);
-    const rng = h - l;
-    const bounce = c > o && rng > 0 && (c - l) / rng >= 0.52 && (l <= prevLow * 1.003);
 
-    if (z !== null && ((z <= -1.95 && dd16 <= -0.042 && bounce) || (rsi <= 29 && dd16 <= -0.05 && c > o))) {
-      cands.push({ symbol, score: -dd16 * 20 - z, mode: 'washout', weightBps: SLOT_WEIGHT_BPS });
+    if (solGreen && c > o && dd25 <= -0.068) {
+      cands.push({ symbol, score: -dd25 * 30 + (50 - rsi) * 0.05, mode: 'washout', weightBps: SLOT_WEIGHT_BPS });
       continue;
     }
     if (bull && s.ema6 !== null && s.ema18 !== null && c > s.ema6 && s.ema6 > s.ema18 && rsi < 72) {
@@ -200,12 +195,12 @@ await runBars({
       if (!held || !fresh.has(symbol)) continue;
       const s = getStats(symbol);
       if (shouldExit(state, symbol, held, s, bull)) {
-        orders.push({ side: 'sell', symbol, qty: held.qty, max_slippage_bps: MAX_SLIPPAGE_BPS });
-        s.cooldownUntil = state.seq + 4;
+        orders.push({ side: 'sell', symbol, qty: held.qty, max_slippage_bps: MAX_SLIPPAGE_BPS } satisfies SellInput);
+        s.cooldownUntil = state.seq + 2;
       }
     }
     const minNotional = BigInt(state.hello.fees.min_notional_quote_units);
-    let room = Math.min(3, state.hello.caps.max_open_positions) - state.positions.size;
+    let room = Math.min(4, state.hello.caps.max_open_positions) - state.positions.size;
     let cash = state.cash;
     for (const c of selectEntries(state, fresh, bull)) {
       if (room <= 0 || orders.length >= state.hello.caps.max_orders_per_bar) break;
